@@ -1,0 +1,384 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: Portfolio Risk Alert System API
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+  - name: portfolios
+    description: Portfolio management
+  - name: market
+    description: Market data and prices
+  - name: risk
+    description: Risk alerts
+  - name: insights
+    description: AI-generated insights
+  - name: events
+    description: Server-sent events
+
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+
+  /portfolios:
+    get:
+      operationId: listPortfolios
+      tags: [portfolios]
+      summary: List all client portfolios with current values
+      responses:
+        "200":
+          description: Portfolio list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PortfolioSummary"
+
+  /portfolios/{id}:
+    get:
+      operationId: getPortfolio
+      tags: [portfolios]
+      summary: Get portfolio detail with holdings and allocations
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Portfolio detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortfolioDetail"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /market/prices:
+    get:
+      operationId: getCurrentPrices
+      tags: [market]
+      summary: Get current prices for all equities
+      responses:
+        "200":
+          description: Current prices
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EquityPrice"
+
+  /risk/alerts:
+    get:
+      operationId: listAlerts
+      tags: [risk]
+      summary: List recent risk alerts
+      parameters:
+        - name: clientId
+          in: query
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+      responses:
+        "200":
+          description: Alert list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RiskAlert"
+
+  /risk/alerts/{id}:
+    get:
+      operationId: getAlert
+      tags: [risk]
+      summary: Get a specific alert with its AI insight
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Alert detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertDetail"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /insights:
+    get:
+      operationId: listInsights
+      tags: [insights]
+      summary: List recent AI insights
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: Insight list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/InsightWithAlert"
+
+  /stats:
+    get:
+      operationId: getStats
+      tags: [portfolios]
+      summary: Get system-wide stats summary
+      responses:
+        "200":
+          description: Stats
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemStats"
+
+components:
+  schemas:
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error
+
+    PortfolioSummary:
+      type: object
+      required: [id, clientId, clientName, riskProfile, totalValue, riskClassification, lastAlertAt, alertCount]
+      properties:
+        id:
+          type: integer
+        clientId:
+          type: integer
+        clientName:
+          type: string
+        riskProfile:
+          type: string
+        totalValue:
+          type: number
+        riskClassification:
+          type: string
+        lastAlertAt:
+          type: ["string", "null"]
+        alertCount:
+          type: integer
+
+    AllocationItem:
+      type: object
+      required: [equityId, ticker, name, sector, shares, currentPrice, currentValue, actualWeight, modelWeight, drift]
+      properties:
+        equityId:
+          type: integer
+        ticker:
+          type: string
+        name:
+          type: string
+        sector:
+          type: string
+        shares:
+          type: number
+        currentPrice:
+          type: number
+        currentValue:
+          type: number
+        actualWeight:
+          type: number
+        modelWeight:
+          type: number
+        drift:
+          type: number
+
+    PortfolioDetail:
+      type: object
+      required: [clientId, clientName, riskProfile, totalValue, riskClassification, allocations]
+      properties:
+        clientId:
+          type: integer
+        clientName:
+          type: string
+        riskProfile:
+          type: string
+        totalValue:
+          type: number
+        riskClassification:
+          type: string
+        allocations:
+          type: array
+          items:
+            $ref: "#/components/schemas/AllocationItem"
+
+    EquityPrice:
+      type: object
+      required: [equityId, ticker, name, sector, price, openPrice, change, changePct]
+      properties:
+        equityId:
+          type: integer
+        ticker:
+          type: string
+        name:
+          type: string
+        sector:
+          type: string
+        price:
+          type: number
+        openPrice:
+          type: number
+        change:
+          type: number
+        changePct:
+          type: number
+
+    RiskAlert:
+      type: object
+      required: [id, clientId, clientName, ruleType, severity, details, portfolioValue, triggeredAt]
+      properties:
+        id:
+          type: integer
+        clientId:
+          type: integer
+        clientName:
+          type: string
+        ruleType:
+          type: string
+        severity:
+          type: string
+        details:
+          type: string
+        portfolioValue:
+          type: ["number", "null"]
+        triggeredAt:
+          type: string
+
+    AlertDetail:
+      type: object
+      required: [id, clientId, clientName, ruleType, severity, details, portfolioValue, triggeredAt]
+      properties:
+        id:
+          type: integer
+        clientId:
+          type: integer
+        clientName:
+          type: string
+        ruleType:
+          type: string
+        severity:
+          type: string
+        details:
+          type: string
+        portfolioValue:
+          type: ["number", "null"]
+        triggeredAt:
+          type: string
+        insight:
+          $ref: "#/components/schemas/AIInsight"
+
+    AIInsight:
+      type: object
+      required: [id, alertId, explanation, suggestedAction, severity, disclaimer, createdAt]
+      properties:
+        id:
+          type: integer
+        alertId:
+          type: integer
+        explanation:
+          type: string
+        suggestedAction:
+          type: string
+        severity:
+          type: string
+        disclaimer:
+          type: string
+        createdAt:
+          type: string
+
+    InsightWithAlert:
+      type: object
+      required: [id, alertId, explanation, suggestedAction, severity, disclaimer, createdAt, clientId, clientName, ruleType]
+      properties:
+        id:
+          type: integer
+        alertId:
+          type: integer
+        explanation:
+          type: string
+        suggestedAction:
+          type: string
+        severity:
+          type: string
+        disclaimer:
+          type: string
+        createdAt:
+          type: string
+        clientId:
+          type: integer
+        clientName:
+          type: string
+        ruleType:
+          type: string
+
+    SystemStats:
+      type: object
+      required: [totalPortfolios, breachedToday, highSeverityCount, avgDrift, totalAlerts, lastUpdated]
+      properties:
+        totalPortfolios:
+          type: integer
+        breachedToday:
+          type: integer
+        highSeverityCount:
+          type: integer
+        avgDrift:
+          type: number
+        totalAlerts:
+          type: integer
+        lastUpdated:
+          type: string
