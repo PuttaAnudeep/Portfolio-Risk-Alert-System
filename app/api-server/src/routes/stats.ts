@@ -72,7 +72,7 @@ router.get("/stats", async (_req, res): Promise<void> => {
       breachedToday: breachedClientIds.size,
       highSeverityCount,
       avgDrift,
-      totalAlerts: Number(totalAlertsResult?.count ?? 0),
+      totalAlerts: Number(totalAlertsResult[0]?.count ?? 0),
       lastUpdated: new Date().toISOString(),
     })
   );

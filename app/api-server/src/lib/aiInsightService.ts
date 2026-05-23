@@ -92,7 +92,7 @@ Rules:
     let parsed: InsightOutput;
 
     if (!isAIConfigured) {
-      logger.info({ alertId: event.alertId }, "OpenAI API key not configured. Generating realistic local hybrid commentary.");
+      logger.info({ alertId: event.alertId }, "Gemini API key not configured. Generating realistic local hybrid commentary.");
       
       let explanation = "";
       let suggestedAction = "";
@@ -116,10 +116,7 @@ Rules:
       };
     } else {
       try {
-        const model = process.env.GEMINI_API_KEY 
-          ? "gemini-2.5-flash" 
-          : (process.env.AI_INTEGRATIONS_OPENAI_MODEL || 
-            (process.env.AI_INTEGRATIONS_OPENAI_BASE_URL?.includes("generativelanguage") ? "gemini-2.5-flash" : "gpt-5-mini"));
+        const model = "gemini-2.5-flash";
 
         const completion = await openai.chat.completions.create({
           model: model,
