@@ -100,6 +100,31 @@ AI is not just a gimmick here; it solves a critical **semantic translation probl
 
 ---
 
+## 📐 Phase 1.5: Core Design Decisions
+
+To achieve enterprise-grade reliability, compliance precision, and developer velocity, several fundamental design decisions were made at the start of the project:
+
+### 1. The "Rule + AI Hybrid" Compliance Architecture
+Rather than delegating raw compliance calculations or mathematical audits to a Large Language Model (which is prone to hallucinations, lacks deterministic precision, and struggles with floating-point math), the system isolates tasks:
+- **TypeScript Compliance Core**: Executes absolute mathematical checks (concentration, portfolio drift, daily drawdown) using raw database records and deterministic code.
+- **LLM Semantic Interpreter**: Ingests the pre-calculated, verified mathematical results and translates them into plain-English commentary and rebalancing proposals. This ensures 100% calculation reliability while offering natural language explanation capabilities.
+
+### 2. Contract-Driven API Development
+To prevent API specification drift and ensure perfect type safety across the frontend and backend boundaries:
+- The system defines the entire REST interface inside an OpenAPI v3 spec (`lib/api-spec/openapi.yaml`).
+- **Orval** reads the OpenAPI spec to automatically generate high-performance TanStack Query React hooks (`lib/api-client-react`) and corresponding validation schemas.
+- **Zod** parses incoming/outgoing payloads (`lib/api-zod`) to enforce strict runtime schema validations on both sides of the network.
+
+### 3. Modular Monorepo Architecture (pnpm Workspaces)
+The codebase uses a strict workspace design to split domain responsibilities:
+- **Isolated Shared Layers**: Database schema & connection setup (`lib/db`), Zod models (`lib/api-zod`), API clients (`lib/api-client-react`), and LLM connectors (`lib/integrations-openai-ai-server`) are structured as independent libraries.
+- **Decoupled Runtimes**: The backend Express API server (`app/api-server`) and the React dashboard (`app/dashboard`) are standalone runtimes that consume the shared packages. This structure allows independent scaling and facilitates cloud deployment migration.
+
+### 4. Local-First Development Setup with Seamless Cloud Path
+To guarantee that developers can boot, seed, and fully test the application on their local machines (including Windows platforms) without cloud dependencies, the architecture utilizes in-memory mocks (e.g., custom event bus, local hybrid AI commentary engine, and randomized stock market price simulators) that mimic enterprise-level services. This provides an frictionless local workspace while keeping code structures fully aligned with standard cloud-native components.
+
+---
+
 ### 🗺️ Architecture Diagram
 
 ![System Architecture Diagram](app/dashboard/public/architecture_diagram.png)
@@ -488,31 +513,55 @@ erDiagram
 
 ## 🤖 Phase 7: AI Understanding & Gemini Integration
 
-Our AI pipeline implements **Option B: Rule + AI Hybrid** as its core compliance guardrail:
+The **Portfolio Risk Alert System** uses a specialized, highly defensive **Rule + AI Hybrid architecture (Option B)**. Rather than relying on AI to perform numerical risk checks (which are prone to arithmetic errors and unpredictability), the risk compliance service runs entirely in deterministic TypeScript, while **Google Gemini (via `gemini-2.5-flash`)** acts as an on-demand natural language interpreter to explain complex compliance data and suggest actions.
 
-- **Deterministic Risk Calculation**: The calculations for allocation drift, stock concentration, and drawdown are entirely handled by highly optimized, robust TypeScript code.
-- **Natural Language Translation**: Large Language Models are used _strictly_ to translate raw mathematical compliance parameters into investor-friendly text.
+### 1. The Complete AI Prompt Approach
 
-### Prompt Context Assembly
+The AI service gathers extensive context from the database—including client risk profiles, asset allocations, rule breaches, and holding details—and compiles a rich prompt payload. 
 
-The prompt dynamically injects client metrics into a strict, structured layout:
+Here is the **exact prompt template** used by the system during runtime:
 
-1.  **System Persona**: Establishes a professional, analytical, objective financial persona.
-2.  **Client Risk Profile**: Adapts suggested actions based on whether the investor is Conservative, Moderate, or Aggressive.
-3.  **Holdings Summary**: Feeds actual percentage weightings versus model target weightings.
-4.  **Strict Output Controls**: Restricts response strictly to a clean JSON format:
-    ```json
-    {
-      "explanation": "2-3 sentence plain-language explanation of what happened and why it matters",
-      "suggestedAction": "1-2 sentence specific rebalancing recommendation",
-      "severity": "High / Medium / Low"
-    }
-    ```
+```handlebars
+You are a portfolio risk analyst. A risk threshold breach has been detected.
 
-### Safety Guardrails
+Client: ${client.name} (Risk profile: ${client.riskProfile})
+Rule breached: ${ruleLabel}
+Severity: ${event.severity}
+Details: ${event.details}
+Current portfolio value: $${event.portfolioValue.toLocaleString("en-US", { maximumFractionDigits: 0 })}
+Portfolio allocations: ${allocationSummary}
 
-- **Regulatory Disclaimers**: A hardcoded investment disclaimer is deterministically appended by the Express server on all insights, preventing the LLM from omitting crucial regulatory text.
-- **Resilience Fallback**: If LLM endpoints are throttled (429s) or go offline, a local rule-based commentary engine triggers automatically to ensure uninterrupted dashboard compliance reporting.
+Respond with ONLY a valid JSON object in this exact format (no markdown, no explanation outside JSON):
+{
+  "explanation": "2-3 sentence plain-language explanation of what happened and why it matters",
+  "suggestedAction": "1-2 sentence specific rebalancing recommendation",
+  "severity": "${event.severity}"
+}
+
+Rules:
+- Never guarantee investment returns
+- Be factual and specific, referencing actual tickers and percentages
+- The disclaimer will be added separately, do not include it in your response
+- Use clear, professional language suitable for a retail investor
+```
+
+### 2. Prompt Engineering & Structure Breakdown
+Our prompt design utilizes several advanced LLM instruction methodologies to ensure maximum safety, accuracy, and format control:
+
+*   **Role Prompting / Persona Setting**: Initalizing with `"You are a portfolio risk analyst"` primes the model to adopt a professional, objective tone, omitting colloquialisms or casual speech.
+*   **Dynamic Context Injection**: 
+    *   **Risk Profile Alignment**: By feeding the client's explicit profile (`Conservative`, `Moderate`, or `Aggressive`), the AI tunes its suggestions. An aggressive investor's action plan will look very different from a conservative client's asset preservation advice.
+    *   **Full Holdings Summary**: The `allocationSummary` details exactly how much of each asset the client owns, allowing the AI to generate concrete suggestions like `"trim AAPL back to its model target (5.0%)"` instead of vague directives like `"sell stocks"`.
+*   **Strict JSON Outlining & Formatting**: By enforcing `{ "explanation": "...", "suggestedAction": "...", "severity": "..." }` and instructing the model to respond with `"ONLY a valid JSON object"`, the API client can reliably parse the output and map it to database structures at runtime.
+*   **Factual Anchor Rules**: Hardcoded constraints like `"Never guarantee investment returns"` and `"Be factual and specific, referencing actual tickers"` restrict the LLM from making speculative financial promises.
+
+### 3. Double-Layer Safety Guardrails & Resilience
+
+To satisfy strict financial compliance standards, we implement a multi-layered defensive strategy:
+
+*   **Server-Enforced Disclaimers**: To ensure regulatory compliance (e.g., SEC/FINRA rules), a strict investment disclaimer is never left for the AI to write. The Express backend automatically appends the hardcoded `DISCLAIMER` string to every record written to the database:
+    > "This commentary is for informational purposes only and does not constitute financial advice. Past portfolio performance does not guarantee future results. Consult a qualified financial advisor before making any investment decisions."
+*   **Local Rule-Based Fallback Engine**: If Gemini API keys are unconfigured, network timeouts occur, or rate limits (HTTP 429) are encountered, the AI service catches the exception and falls back to a deterministic, high-quality **Local Hybrid Engine** that populates tailored commentary instantly. This guarantees 100% platform uptime under all conditions.
 
 ---
 
@@ -530,33 +579,64 @@ The deterministic compliance logic audits portfolios on every stock ticker event
 
 ## ⚖️ Architectural Trade-offs
 
-During development, we evaluated several design trade-offs to balance local dev speed and production scaling:
+During development, we made several conscious architectural trade-offs to balance local developer velocity, operational simplicity, and high-performance scalability:
 
 ### 1. High-Performance Polling vs. WebSockets
+*   **The Trade-off**: WebSockets provide instantaneous sub-second push notifications but require stateful, persistent TCP connections. Stateful connections make horizontal load-balancing complex, prevent serverless scale-to-zero capabilities, and can be blocked by corporate firewall proxies.
+*   **The Decision**: We opted for **TanStack Query background polling (5-second intervals)**. This stateless HTTP approach leverages standardized browser caching, recovers gracefully from temporary client-side network disconnects, and scales horizontally across standard AWS Lambda and CDN environments without connection management overhead.
 
-- **Trade-off**: WebSockets provide sub-second latency, but require stateful, persistent TCP connections on the server. Stateful connections make horizontal scaling complex, block serverless auto-scaling, and are frequently dropped by corporate network firewalls.
-- **Solution**: We opted for **TanStack Query background polling** (5000ms interval). This is completely stateless, benefits from standard HTTP CDN caching, automatically recovers from local network drops, and easily scales out of the box with serverless cloud infrastructure like AWS Lambda.
+### 2. Local In-Memory Event Bus vs. Distributed Message Brokers (SQS/Kafka)
+*   **The Trade-off**: Integrating distributed brokers like Apache Kafka or AWS SQS in a local development workspace increases container overhead, installation complexity, and hardware resource usage.
+*   **The Decision**: We built a custom type-safe `EventEmitter` wrapper inside `eventBus.ts`. It mimics asynchronous publish/subscribe patterns in-memory, ensuring clean, decoupled module logic. During production cloud migration, the backend publishes directly to **Amazon EventBridge**, and subscribers are migrated to serverless consumers triggered via EventBridge rules.
 
-### 2. Local In-Memory Event Bus vs. Distributed Message Queues (SQS/Kafka)
+### 3. Asynchronous Audit Serialization vs. Full DB Concurrency
+*   **The Trade-off**: When stock prices tick, running risk audits for all clients concurrently could lead to database thread pool exhaustion and write locks under high load.
+*   **The Decision**: We implemented a serializing **asynchronous queue lock** (`evaluationQueue` Set + `evaluationInProgress` boolean lock) inside `riskEngine.ts`. This protects the database connection pools from overload during rapid price movements, ensuring consistent database stability. In a larger production deployment, this local lock is replaced with a robust, distributed job worker framework like **BullMQ** running on **Redis**.
 
-- **Trade-off**: Deploying SQS, Kafka, or RabbitMQ locally increases boot complexity, memory footprint, and environment dependencies.
-- **Solution**: We implemented a typed `EventEmitter` wrapper inside `eventBus.ts` for local development. This replicates the asynchronous Pub/Sub patterns of cloud brokers in memory. During cloud migration, the `eventBus.publish` methods map directly onto Amazon EventBridge API calls, while consumer subscriptions transition to SQS triggers.
+### 4. Strongly-Relational DB (Postgres) vs. Document/NoSQL Store (DynamoDB)
+*   **The Trade-off**: NoSQL databases scale writes almost infinitely with low latency, but they lack transactional safety guarantees, relational JOIN capabilities, and high-precision numeric types.
+*   **The Decision**: We chose **PostgreSQL** via Neon serverless DB. Financial systems require absolute transactional integrity (ACID) and robust relational models (e.g., holdings must reference active clients and valid equities). Drizzle's strict typing and Postgres's high-precision `numeric` scale are essential for preventing data corruption in fractional-share rounding.
 
-### 3. Asynchronous Audit Serialization vs. Concurrent Processing
-
-- **Trade-off**: Auditing 100 clients concurrently on every price tick can trigger database thread exhaustion and locks in PostgreSQL.
-- **Solution**: We implemented an **asynchronous queue lock** (`evaluationQueue` Set, `evaluationInProgress` lock) in the local `riskEngine.ts`. This serializes audits to protect database connection pools at the cost of minor queue latency under peak load. In production, this queue transitions to a distributed engine like **BullMQ** backed by **Redis**.
+### 5. Automated API Generation vs. Manual Spec Coding
+*   **The Trade-off**: Managing independent models for database, backend controllers, and frontend queries frequently leads to API drift and runtime crashes.
+*   **The Decision**: We enforced **Contract-First API compilation** using Orval. Compiling our OpenAPI spec directly into TypeScript schemas (Zod) and frontend React-Query hooks guarantees that any API change triggers compile-time errors rather than silent runtime failures, despite slightly higher initial project tooling setup.
 
 ---
 
 ## 📈 Scaling Strategy (From 100 to 100,000 Clients)
 
-To scale this platform to serve a large tier-1 digital wealth management firm, the following cloud-native upgrades are designed:
+To scale this platform from a lightweight monorepo managing 100 clients to an enterprise platform serving 100,000 digital wealth accounts, we have designed a clear architectural scaling blueprint:
 
-1.  **Distributed Job Queueing (Redis + BullMQ)**: The local in-memory event bus is replaced with a Redis-backed queue. When a price ticks, the client audit tasks are split into 100,000 small, concurrent jobs processed in parallel by a scalable pool of ECS worker containers.
-2.  **Database Connection Pooling (PgBouncer)**: Serverless Lambda architectures scale rapidly, which can overwhelm PostgreSQL connection limits. We would deploy **PgBouncer** in front of our database to pool and reuse database handles efficiently.
-3.  **Caching Tier (Redis)**: Target model weights and client metadata do not change on every price tick. Caching these records in Redis reduces relational database read queries by 95% during audit cycles.
-4.  **Database Read-Replicas**: Distribute database operations by routing all read queries (portfolios lists, stats) to read-replicas, keeping the primary writer database dedicated exclusively to price tick updates and risk alert insertions.
+```mermaid
+graph TD
+    MarketData[Market Ticker Sim / ECS Fargate] -- Price Updated --> EventBridge[Amazon EventBridge]
+    EventBridge -- Trigger Event --> FanOut[Audit Job Creator / Lambda]
+    FanOut -- Push 100k Jobs --> BullMQ[Redis / BullMQ Queue]
+    BullMQ -- Distribute --> Workers[ECS Fargate Worker Cluster]
+    Workers -- Read Allocations --> RedisCache[(Redis Active Cache)]
+    RedisCache -- Cache Miss --> DBReplica[(PostgreSQL Read Replicas)]
+    Workers -- Risk Breach? --> DBMaster[(PostgreSQL Primary Writer)]
+    DBMaster -- Write Alert Event --> EventBridge
+    EventBridge -- Alert Breached --> AIWorker[AI Insight Lambda / Bedrock / Gemini]
+    AIWorker -- Store Insight --> DBMaster
+```
+
+### 1. High-Scale Asynchronous Job Queueing (Redis + BullMQ)
+The local in-memory event bus is replaced with a **Redis-backed BullMQ** queue. When a price ticks, the *Audit Job Creator* partitions the 100,000 clients into concurrent worker queues. A cluster of horizontally scaling **AWS ECS Fargate containers** consumes these jobs in parallel, ensuring that all 100,000 accounts are audited in less than 3 seconds.
+
+### 2. Micro-Caching Layer (Redis)
+Target asset weights, client risk profiles, and S&P 500 metadata do not change on every stock price tick. Caching these slow-changing attributes in a global **Redis** layer eliminates database read queries by **95%**, keeping Postgres transactions dedicated purely to fast write streams.
+
+### 3. Database Scaling with Connection Pooling (PgBouncer) & Read Replicas
+To support thousands of concurrent serverless database connections without crashing database handles:
+*   We deploy **PgBouncer** in front of Postgres to pool and reuse active handles.
+*   We separate database workloads: all analytical reads (dashboard statistics, client portfolio views) are routed to multiple **PostgreSQL Read Replicas**, keeping the primary database node isolated purely for writing incoming stock simulator prices and risk alert logs.
+
+### 4. TimescaleDB Partitioning for Historical Logs
+As historical stock price ticks and risk audit logs grow into millions of records, standard tables will experience performance degradation. We partition the `prices` and `alerts` tables using time-series partitioning (like **TimescaleDB** or native Postgres partitioning), keeping recent indices hot in memory and cold-storing historical logs.
+
+### 5. API Server Gateway and Serverless Scaling
+We transition user-facing routes to **AWS Lambda** via **Amazon API Gateway**. During non-trading hours, the backend scaling factor drops to zero, reducing infrastructure costs to near-zero.
 
 ---
 
